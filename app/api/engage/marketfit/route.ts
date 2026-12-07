@@ -27,12 +27,17 @@ function cleanUrl(value: unknown) {
 }
 
 export async function POST(request: Request) {
+  let tr = true
   try {
-    if (rateLimited(request)) return NextResponse.json({error: 'Tarama limiti aşıldı. Lütfen birkaç dakika sonra tekrar deneyin.'}, {status: 429})
-    const body = await request.json() as Partial<MarketScanRequest>
-    const category = typeof body.category === 'string' ? body.category.trim().slice(0, 120) : ''
-    const productType = typeof body.productType === 'string' ? body.productType.trim().slice(0, 160) : ''
-    if (!category || !productType) return NextResponse.json({error: 'Kategori ve ürün tipi gereklidir.'}, {status: 400})
+    const body = await request.json() as Partial<MarketScanRequest> | null
+    tr = body?.locale !== 'en'
+    if (rateLimited(request)) return NextResponse.json({error: tr ? 'Tarama limiti aşıldı. Lütfen birkaç dakika sonra tekrar deneyin.' : 'Scan limit reached. Please try again in a few minutes.'}, {status: 429})
+    const category = typeof body?.category === 'string' ? body.category.trim().slice(0, 120) : ''
+    const productType = typeof body?.productType === 'string' ? body.productType.trim().slice(0, 160) : ''
+    if (!body || !category || !productType) return NextResponse.json({error: tr ? 'Kategori ve ürün tipi gereklidir.' : 'Enter a product category and product type.'}, {status: 400})
+    if (!body.currency || !currencies.has(body.currency)) {
+      return NextResponse.json({error: tr ? 'Geçerli bir para birimi seçin.' : 'Select a supported currency.'}, {status: 400})
+    }
     const payload: MarketScanRequest = {
       category, productType, productUrl: cleanUrl(body.productUrl),
       competitorUrls: Array.isArray(body.competitorUrls) ? body.competitorUrls.map(cleanUrl).filter(Boolean).slice(0, 8) : [],
@@ -41,11 +46,13 @@ export async function POST(request: Request) {
       storeFormat: storeFormats.has(body.storeFormat as StoreFormat) ? body.storeFormat as StoreFormat : undefined,
       b2bModel: b2bModels.has(body.b2bModel as B2BModel) ? body.b2bModel as B2BModel : undefined,
       marketArea: typeof body.marketArea === 'string' ? body.marketArea.trim().slice(0, 120) : '',
-      currency: currencies.has(body.currency as Currency) ? body.currency as Currency : 'TRY',
+      currency: body.currency,
+      locale: tr ? 'tr' : 'en',
+      example: body.example === true,
       manualEvidence: typeof body.manualEvidence === 'string' ? body.manualEvidence.slice(0, 50_000) : '',
     }
     return NextResponse.json(await scanMarket(payload), {headers: {'cache-control': 'no-store'}})
   } catch {
-    return NextResponse.json({error: 'Pazar analizi isteği işlenemedi.'}, {status: 400})
+    return NextResponse.json({error: tr ? 'Pazar analizi isteği işlenemedi.' : 'The market analysis could not be completed.'}, {status: 400})
   }
 }

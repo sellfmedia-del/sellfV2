@@ -145,3 +145,36 @@ test('positioning advice is derived from price tier, channel and repeated produc
   assert.equal(advice.territory, 'Kanıtlanabilir üstünlük')
   assert.ok(advice.commonTerms.includes('temizleme'))
 })
+
+test('a plan requiring paid buyers cannot be feasible without a conversion rate or with all orders refunded', () => {
+  const scenario = {id: 'base', name: 'Base', listPrice: 1000, discountRate: 0, shippingCost: 0, commissionRate: 0, returnRate: 0, cac: 0, conversionRate: 0, unitsPerOrder: 1}
+  const target = {targetType: 'revenue', targetValue: 10000, existingCustomerShare: 0, repeatOrdersPerNewCustomer: 0, organicNewCustomerShare: 0, fixedPeriodCosts: 0, cacRangeLow: 0, cacRangeHigh: 0}
+  const noConversion = calculateSalesPlan(defaultCosts, target, scenario, undefined, 'en')
+  assert.equal(noConversion.requiredVisits, null)
+  assert.equal(noConversion.feasible, false)
+  assert.match(noConversion.warnings.join(' '), /positive conversion rate/)
+  const fullyReturned = calculateSalesPlan(defaultCosts, target, {...scenario, conversionRate: 2, returnRate: 100})
+  assert.equal(fullyReturned.feasible, false)
+  assert.equal(fullyReturned.requiredVisits, null)
+  assert.equal(fullyReturned.revenue, 0)
+  const organic = calculateSalesPlan(defaultCosts, {...target, organicNewCustomerShare: 100}, scenario)
+  assert.equal(organic.requiredVisits, 0)
+  assert.equal(organic.feasible, true)
+})
+
+test('an unfunded fixed-cost shortfall is not feasible even at zero CAC', () => {
+  const scenario = {id: 'base', name: 'Base', listPrice: 1000, discountRate: 0, shippingCost: 0, commissionRate: 0, returnRate: 0, cac: 0, conversionRate: 2, unitsPerOrder: 1}
+  const target = {targetType: 'units', targetValue: 1, existingCustomerShare: 0, repeatOrdersPerNewCustomer: 0, organicNewCustomerShare: 0, fixedPeriodCosts: 10000, cacRangeLow: 40, cacRangeHigh: 20}
+  const result = calculateSalesPlan(defaultCosts, target, scenario)
+  assert.ok(result.estimatedProfit < 0)
+  assert.equal(result.feasible, false)
+  assert.equal(result.marketingBudgetLow, 20)
+  assert.equal(result.marketingBudgetHigh, 40)
+})
+
+test('a profitable floor below the corridor is correctly described as below it', () => {
+  const summary = summarizeMarket([100, 110, 120].map((price) => ({title: String(price), source: 'manual', price})))
+  const assessment = assessMarketFit(summary, calculatePrice(defaultCosts), 50, 'en')
+  assert.equal(assessment.status, 'fit')
+  assert.match(assessment.message, /below the market range/)
+})

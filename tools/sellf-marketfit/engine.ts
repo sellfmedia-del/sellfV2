@@ -1,4 +1,4 @@
-import type {ChannelEconomics, CostInputs, Locale, MarketEvidence, MarketSummary, PriceResult, SalesChannel, SalesPlanResult, SalesTargetInputs, ScenarioInputs} from './types.ts'
+import type {ChannelEconomics, CostInputs, Currency, Locale, MarketEvidence, MarketSummary, PriceResult, SalesChannel, SalesPlanResult, SalesTargetInputs, ScenarioInputs} from './types.ts'
 
 const finite = (value: number) => Number.isFinite(value) ? value : 0
 const nonNegative = (value: number) => Math.max(0, finite(value))
@@ -42,7 +42,8 @@ function priceCoefficient(costs: ReturnType<typeof normalizedCosts>, targetMargi
   return costs.retainedRate * ((1 - targetMargin) / (1 + costs.vat) - costs.feeRate)
 }
 
-export function calculatePrice(input: CostInputs, listPrice?: number, override?: Partial<ScenarioInputs>, channel?: ChannelEconomics): PriceResult {
+export function calculatePrice(input: CostInputs, listPrice?: number, override?: Partial<ScenarioInputs>, channel?: ChannelEconomics, locale: Locale = 'tr'): PriceResult {
+  const tr = locale === 'tr'
   const c = normalizedCosts(input, override, channel)
   const totalFixedPerOrder = c.nonMarketing + c.marketing
   const breakEvenCoefficient = priceCoefficient(c, 0)
@@ -64,12 +65,12 @@ export function calculatePrice(input: CostInputs, listPrice?: number, override?:
     ? Math.max(0, Math.min(100, (1 - breakEvenSalePrice / effectiveList) * 100))
     : null
   const warnings = [
-    ...(c.retainedRate <= 0 ? ['İade oranı tüm satış gelirini ortadan kaldırıyor.'] : []),
-    ...(targetCoefficient <= 0 ? ['Komisyon, vergi ve hedef marj birlikte uygulanabilir bir fiyat bırakmıyor.'] : []),
-    ...(breakEvenSalePrice !== null && salePrice > 0 && salePrice < breakEvenSalePrice ? ['Seçilen satış fiyatı birim başabaş fiyatının altında.'] : []),
-    ...(targetSalePrice !== null && salePrice > 0 && salePrice < targetSalePrice ? ['Seçilen fiyat hedeflenen kâr marjını karşılamıyor.'] : []),
-    ...(channel?.channel === 'store' && nonNegative(channel.expectedMonthlyUnits) === 0 ? ['Mağaza sabit giderini dağıtmak için beklenen aylık satış adedi girilmelidir.'] : []),
-    ...(channel?.channel === 'b2b' && percent(channel.tradeMarginRate) >= 60 ? ['B2B kanal marjı fiyatın uygulanabilirliğini ciddi biçimde sınırlıyor.'] : []),
+    ...(c.retainedRate <= 0 ? [tr ? 'İade oranı tüm satış gelirini ortadan kaldırıyor.' : 'The return rate eliminates all sales revenue.'] : []),
+    ...(targetCoefficient <= 0 ? [tr ? 'Komisyon, vergi ve hedef marj birlikte uygulanabilir bir fiyat bırakmıyor.' : 'The combined fees, tax and target margin leave no viable price.'] : []),
+    ...(breakEvenSalePrice !== null && salePrice > 0 && salePrice < breakEvenSalePrice ? [tr ? 'Seçilen satış fiyatı birim başabaş fiyatının altında.' : 'The selected sale price is below the break-even price per unit.'] : []),
+    ...(targetSalePrice !== null && salePrice > 0 && salePrice < targetSalePrice ? [tr ? 'Seçilen fiyat hedeflenen kâr marjını karşılamıyor.' : 'The selected price does not meet the target margin.'] : []),
+    ...(channel?.channel === 'store' && nonNegative(channel.expectedMonthlyUnits) === 0 ? [tr ? 'Mağaza sabit giderini dağıtmak için beklenen aylık satış adedi girilmelidir.' : 'Enter expected monthly sales to allocate fixed store costs.'] : []),
+    ...(channel?.channel === 'b2b' && percent(channel.tradeMarginRate) >= 60 ? [tr ? 'B2B kanal marjı fiyatın uygulanabilirliğini ciddi biçimde sınırlıyor.' : 'The B2B channel margin severely limits viable pricing.'] : []),
   ]
   return {
     landedCost: c.landed, expectedNonMarketingCost: c.nonMarketing,
@@ -81,16 +82,18 @@ export function calculatePrice(input: CostInputs, listPrice?: number, override?:
   }
 }
 
-export function calculateSalesPlan(costs: CostInputs, target: SalesTargetInputs, scenario: ScenarioInputs, channel?: ChannelEconomics): SalesPlanResult {
+export function calculateSalesPlan(costs: CostInputs, target: SalesTargetInputs, scenario: ScenarioInputs, channel?: ChannelEconomics, locale: Locale = 'tr'): SalesPlanResult {
+  const tr = locale === 'tr'
   const discount = percent(scenario.discountRate) / 100
   const salePrice = nonNegative(scenario.listPrice) * (1 - discount)
   const returnRate = percent(scenario.returnRate) / 100
   const unitsPerOrder = Math.max(.01, nonNegative(scenario.unitsPerOrder), channel?.channel === 'b2b' ? nonNegative(channel.minimumOrderUnits) : 0)
   const keptUnitsPerOrder = unitsPerOrder * (1 - returnRate)
   const retainedRevenuePerOrder = salePrice * keptUnitsPerOrder
-  const requiredOrders = target.targetType === 'units'
-    ? divide(nonNegative(target.targetValue), keptUnitsPerOrder)
-    : divide(nonNegative(target.targetValue), retainedRevenuePerOrder)
+  const targetValue = nonNegative(target.targetValue)
+  const outputPerOrder = target.targetType === 'units' ? keptUnitsPerOrder : retainedRevenuePerOrder
+  const targetCanBeReached = targetValue === 0 || outputPerOrder > 0
+  const requiredOrders = divide(targetValue, outputPerOrder)
   const requiredGrossUnits = requiredOrders * unitsPerOrder
   const existingShare = percent(target.existingCustomerShare) / 100
   const newCustomerOrders = requiredOrders * (1 - existingShare)
@@ -98,33 +101,37 @@ export function calculateSalesPlan(costs: CostInputs, target: SalesTargetInputs,
   const requiredNewCustomers = divide(newCustomerOrders, ordersPerNewCustomer)
   const requiredPaidCustomers = requiredNewCustomers * (1 - percent(target.organicNewCustomerShare) / 100)
   const conversion = percent(scenario.conversionRate) / 100
-  const requiredVisits = conversion > 0 ? requiredPaidCustomers / conversion : null
-  const perOrder = calculatePrice(costs, scenario.listPrice, scenario, channel)
+  const requiredVisits = !targetCanBeReached ? null : requiredPaidCustomers === 0 ? 0 : conversion > 0 ? requiredPaidCustomers / conversion : null
+  const perOrder = calculatePrice(costs, scenario.listPrice, scenario, channel, locale)
   const marketingPerUnit = divide(nonNegative(costs.marketingPerOrder), unitsPerOrder)
   const contributionBeforeMarketingPerOrder = (perOrder.contribution + marketingPerUnit) * unitsPerOrder
   const breakEvenMarketingBudget = Math.max(0, contributionBeforeMarketingPerOrder * requiredOrders - nonNegative(target.fixedPeriodCosts))
-  const marketingBudgetLow = requiredPaidCustomers * nonNegative(target.cacRangeLow)
-  const marketingBudgetHigh = requiredPaidCustomers * nonNegative(target.cacRangeHigh)
+  const lowerCac = nonNegative(target.cacRangeLow)
+  const upperCac = nonNegative(target.cacRangeHigh)
+  const marketingBudgetLow = requiredPaidCustomers * Math.min(lowerCac, upperCac)
+  const marketingBudgetHigh = requiredPaidCustomers * Math.max(lowerCac, upperCac)
   const expectedMarketingBudget = requiredPaidCustomers * nonNegative(scenario.cac)
   const estimatedProfit = contributionBeforeMarketingPerOrder * requiredOrders - expectedMarketingBudget - nonNegative(target.fixedPeriodCosts)
   const profitAfterHighBudget = contributionBeforeMarketingPerOrder * requiredOrders - marketingBudgetHigh - nonNegative(target.fixedPeriodCosts)
   const warnings = [
-    ...(requiredVisits === null ? ['Dönüşüm oranı olmadan gerekli trafik hesaplanamaz.'] : []),
-    ...(contributionBeforeMarketingPerOrder <= 0 ? ['Ürün pazarlama harcaması öncesinde dahi pozitif katkı üretmiyor.'] : []),
-    ...(expectedMarketingBudget > breakEvenMarketingBudget ? ['Beklenen pazarlama bütçesi başabaş bütçesini aşıyor.'] : []),
-    ...(salePrice <= 0 ? ['Geçerli bir satış fiyatı girilmedi.'] : []),
+    ...(!targetCanBeReached ? [tr ? 'Seçilen fiyat veya iade oranıyla pozitif hedefe ulaşılamaz.' : 'A positive target cannot be reached with the selected price or return rate.'] : []),
+    ...(targetCanBeReached && requiredVisits === null ? [tr ? 'Dönüşüm oranı olmadan gerekli trafik hesaplanamaz.' : 'Enter a positive conversion rate to estimate the required traffic.'] : []),
+    ...(requiredOrders > 0 && contributionBeforeMarketingPerOrder * requiredOrders < nonNegative(target.fixedPeriodCosts) ? [tr ? 'Satış katkısı dönemsel sabit giderleri karşılamıyor.' : 'Sales contribution does not cover the fixed period costs.'] : []),
+    ...(contributionBeforeMarketingPerOrder <= 0 ? [tr ? 'Ürün pazarlama harcaması öncesinde dahi pozitif katkı üretmiyor.' : 'The product has no positive contribution even before marketing costs.'] : []),
+    ...(expectedMarketingBudget > breakEvenMarketingBudget ? [tr ? 'Beklenen pazarlama bütçesi başabaş bütçesini aşıyor.' : 'The expected marketing budget exceeds the break-even budget.'] : []),
+    ...(salePrice <= 0 ? [tr ? 'Geçerli bir satış fiyatı girilmedi.' : 'Enter a positive sale price.'] : []),
   ]
   return {
     salePrice, requiredOrders, requiredGrossUnits, requiredNewCustomers, requiredPaidCustomers,
     requiredVisits, revenue: requiredOrders * retainedRevenuePerOrder,
     marketingBudgetLow, marketingBudgetHigh, expectedMarketingBudget,
     breakEvenMarketingBudget, estimatedProfit, profitAfterHighBudget,
-    feasible: contributionBeforeMarketingPerOrder > 0 && expectedMarketingBudget <= breakEvenMarketingBudget,
+    feasible: targetCanBeReached && salePrice > 0 && requiredVisits !== null && contributionBeforeMarketingPerOrder > 0 && estimatedProfit >= 0,
     warnings,
   }
 }
 
-export function buildPriceStrategies(input: CostInputs, channel?: ChannelEconomics) {
+export function buildPriceStrategies(input: CostInputs, channel?: ChannelEconomics, locale: Locale = 'tr') {
   const variants = [
     {id: 'entry', margin: Math.max(5, input.targetMargin - 7), discount: Math.min(90, input.plannedDiscountRate + 5)},
     {id: 'balanced', margin: input.targetMargin, discount: input.plannedDiscountRate},
@@ -132,7 +139,7 @@ export function buildPriceStrategies(input: CostInputs, channel?: ChannelEconomi
   ] as const
   return variants.map((variant) => {
     const adjusted = {...input, targetMargin: variant.margin, plannedDiscountRate: variant.discount}
-    return {...variant, result: calculatePrice(adjusted, undefined, undefined, channel)}
+    return {...variant, result: calculatePrice(adjusted, undefined, undefined, channel, locale)}
   })
 }
 
@@ -156,13 +163,20 @@ function comparablePrice(item: MarketEvidence) {
 }
 
 export function normalizeMarketPrice(price: number | null, unitAmount = 1, unitLabel = 'adet', packageQuantity = 1) {
-  if (price === null || !Number.isFinite(price) || price <= 0) return null
+  if (price === null || !Number.isFinite(price) || price <= 0 || !Number.isFinite(unitAmount) || unitAmount <= 0 || !Number.isFinite(packageQuantity) || packageQuantity <= 0) return null
   return comparablePrice({title: '', source: '', price, unitAmount, unitLabel, packageQuantity}).price
 }
 
-export function summarizeMarket(evidence: MarketEvidence[], currentPrice?: number): MarketSummary {
+export function summarizeMarket(evidence: MarketEvidence[], currentPrice?: number, {locale = 'tr', currency}: {locale?: Locale; currency?: Currency} = {}): MarketSummary {
+  const tr = locale === 'tr'
   const valid = evidence.filter((item) => Number.isFinite(item.price) && item.price > 0)
-  const normalized = valid.map((item) => ({item, ...comparablePrice(item)})).filter((item) => Number.isFinite(item.price) && item.price > 0)
+  const currencyMismatchCount = currency ? valid.filter((item) => item.currency && item.currency !== currency).length : 0
+  const unknownCurrencyCount = currency ? valid.filter((item) => !item.currency).length : 0
+  const currencyReasons = [
+    ...(currencyMismatchCount ? [tr ? `${currencyMismatchCount} fiyat farklı para biriminde olduğu için hariç tutuldu.` : `Prices excluded for a different currency: ${currencyMismatchCount}.`] : []),
+    ...(unknownCurrencyCount ? [tr ? `${unknownCurrencyCount} fiyatın para birimi doğrulanamadı.` : `Prices excluded because the currency could not be verified: ${unknownCurrencyCount}.`] : []),
+  ]
+  const normalized = valid.filter((item) => !currency || item.currency === currency).map((item) => ({item, ...comparablePrice(item)})).filter((item) => Number.isFinite(item.price) && item.price > 0)
   const groupCounts = normalized.reduce((counts, item) => counts.set(item.group, (counts.get(item.group) || 0) + 1), new Map<string, number>())
   const dominantGroup = [...groupCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
   const comparable = normalized.filter((item) => item.group === dominantGroup)
@@ -177,10 +191,11 @@ export function summarizeMarket(evidence: MarketEvidence[], currentPrice?: numbe
   const excludedCount = valid.length - filtered.length
   if (!prices.length) return {
     evidenceCount: valid.length, comparableCount: 0, excludedCount: valid.length, confidence: 'unavailable', confidenceScore: 0,
-    confidenceReasons: ['Karşılaştırılabilir fiyat kanıtı bulunamadı.'], comparisonUnit: null, minimum: null, maximum: null, median: null,
+    currencyMismatchCount, unknownCurrencyCount,
+    confidenceReasons: [tr ? 'Karşılaştırılabilir fiyat kanıtı bulunamadı.' : 'No comparable price evidence was found.', ...currencyReasons], comparisonUnit: null, minimum: null, maximum: null, median: null,
     lowerQuartile: null, upperQuartile: null, suggestedLow: null, suggestedHigh: null,
     discountPrevalence: null, freeShippingPrevalence: null, positioning: 'unknown',
-    observations: ['Doğrulanabilir pazar fiyatı bulunamadı; fiyat aralığı üretilmedi.'],
+    observations: [tr ? 'Doğrulanabilir pazar fiyatı bulunamadı.' : 'No verifiable market prices were found.', ...currencyReasons],
   }
   const lower = quantile(prices, .25)
   const median = quantile(prices, .5)
@@ -203,19 +218,23 @@ export function summarizeMarket(evidence: MarketEvidence[], currentPrice?: numbe
   const confidence = score >= 75 ? 'high' : score >= 50 ? 'medium' : 'low'
   const positioning = !currentPrice || filtered[0]?.group !== 'item' || lower === null || upper === null ? 'unknown'
     : currentPrice < lower ? 'budget' : currentPrice > upper ? 'premium' : 'mid-market'
+  const unitExclusions = excludedCount - currencyMismatchCount - unknownCurrencyCount
   const observations = [
-    `${filtered.length} karşılaştırılabilir fiyat sinyali değerlendirildi.`,
-    ...(filtered.length < 5 ? ['Öneri yön göstericidir; en az beş karşılaştırılabilir ürünle güçlendirilmelidir.'] : []),
-    ...(excludedCount > 0 ? [`${excludedCount} uyumsuz birim veya aykırı fiyat hesaplamadan çıkarıldı.`] : []),
-    ...(discounts / filtered.length >= .5 ? ['İncelenen ürünlerin çoğunda liste fiyatı ile satış fiyatı ayrışıyor.'] : []),
+    tr ? `${filtered.length} karşılaştırılabilir fiyat sinyali değerlendirildi.` : `Comparable prices evaluated: ${filtered.length}.`,
+    ...(filtered.length < 5 ? [tr ? 'Öneri yön göstericidir. En az beş karşılaştırılabilir ürünle güçlendirilmelidir.' : 'This is an indicative range. Add at least five comparable products for stronger evidence.'] : []),
+    ...(unitExclusions > 0 ? [tr ? `${unitExclusions} uyumsuz birim veya aykırı fiyat hesaplamadan çıkarıldı.` : `Prices excluded for incompatible units or outliers: ${unitExclusions}.`] : []),
+    ...(discounts / filtered.length >= .5 ? [tr ? 'İncelenen ürünlerin çoğunda liste fiyatı ile satış fiyatı ayrışıyor.' : 'Most comparable products have different list and sale prices.'] : []),
+    ...currencyReasons,
   ]
   return {
     evidenceCount: valid.length, comparableCount: filtered.length, excludedCount, confidence, confidenceScore: score,
+    currencyMismatchCount, unknownCurrencyCount,
     confidenceReasons: [
-      `${filtered.length} karşılaştırılabilir ürün`,
-      sourceCount >= 2 ? `${sourceCount} farklı kanıt kaynağı` : 'Tek kanıt kaynağı',
-      dispersion <= .25 ? 'Fiyatlar tutarlı' : dispersion <= .5 ? 'Fiyat dağılımı orta' : 'Fiyat dağılımı geniş',
-      datedCount ? `${datedCount} tarihli gözlem` : 'Gözlem tarihi belirtilmedi',
+      tr ? `${filtered.length} karşılaştırılabilir ürün` : `Comparable products: ${filtered.length}`,
+      tr ? (sourceCount >= 2 ? `${sourceCount} farklı kanıt kaynağı` : 'Tek kanıt kaynağı') : (sourceCount >= 2 ? `Evidence sources: ${sourceCount}` : 'One evidence source'),
+      tr ? (dispersion <= .25 ? 'Fiyatlar tutarlı' : dispersion <= .5 ? 'Fiyat dağılımı orta' : 'Fiyat dağılımı geniş') : (dispersion <= .25 ? 'Narrow price spread' : dispersion <= .5 ? 'Moderate price spread' : 'Wide price spread'),
+      tr ? (datedCount ? `${datedCount} tarihli gözlem` : 'Gözlem tarihi belirtilmedi') : (datedCount ? `Dated observations: ${datedCount}` : 'No observation dates provided'),
+      ...currencyReasons,
     ],
     comparisonUnit: filtered[0]?.unit || null, minimum: prices[0], maximum: prices.at(-1) ?? prices[0],
     median, lowerQuartile: lower, upperQuartile: upper, suggestedLow: lower, suggestedHigh: upper,
@@ -225,15 +244,18 @@ export function summarizeMarket(evidence: MarketEvidence[], currentPrice?: numbe
   }
 }
 
-export function assessMarketFit(summary: MarketSummary, price: PriceResult, comparableTargetPrice = price.targetSalePrice) {
+export function assessMarketFit(summary: MarketSummary, price: PriceResult, comparableTargetPrice = price.targetSalePrice, locale: Locale = 'tr') {
+  const tr = locale === 'tr'
   if (summary.confidence === 'unavailable' || summary.suggestedHigh === null || comparableTargetPrice === null) {
-    return {status: 'unknown' as const, gap: null, message: 'Pazar aralığı ile kârlı fiyatı karşılaştırmak için yeterli kanıt yok.'}
+    return {status: 'unknown' as const, gap: null, message: tr ? 'Pazar aralığı ile kârlı fiyatı karşılaştırmak için yeterli kanıt yok.' : 'There is not enough evidence to compare the target price with the market range.'}
   }
   if (comparableTargetPrice <= summary.suggestedHigh) {
-    return {status: 'fit' as const, gap: 0, message: 'Hedef marjı koruyan fiyat, gözlemlenen pazar koridorunun içinde.'}
+    return {status: 'fit' as const, gap: 0, message: summary.suggestedLow !== null && comparableTargetPrice < summary.suggestedLow
+      ? (tr ? 'Hedef marjı koruyan asgari fiyat pazar koridorunun altında. Koridor içinde fiyatlama alanınız var.' : 'The minimum price that meets your target margin is below the market range. You have room to price within that range.')
+      : (tr ? 'Hedef marjı koruyan fiyat, gözlemlenen pazar koridorunun içinde.' : 'The price that meets your target margin is within the observed market range.')}
   }
   const gap = comparableTargetPrice - summary.suggestedHigh
-  return {status: 'gap' as const, gap, message: 'Kârlı fiyat pazar koridorunun üzerinde; maliyet, paket, kanal veya konumlandırma değişikliği gerekiyor.'}
+  return {status: 'gap' as const, gap, message: tr ? 'Kârlı fiyat pazar koridorunun üzerinde. Maliyeti, paketi, kanalı veya konumlandırmayı gözden geçirin.' : 'The target price is above the market range. Review costs, pack size, channel or positioning.'}
 }
 
 export function derivePositioning(evidence: MarketEvidence[], summary: MarketSummary, referencePrice: number | null, channel: SalesChannel, locale: Locale) {

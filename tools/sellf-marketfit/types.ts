@@ -98,6 +98,7 @@ export type MarketEvidence = {
   url?: string
   source: string
   price: number
+  currency?: string
   listPrice?: number
   rating?: number
   reviewCount?: number
@@ -112,6 +113,8 @@ export type MarketSummary = {
   evidenceCount: number
   comparableCount: number
   excludedCount: number
+  currencyMismatchCount: number
+  unknownCurrencyCount: number
   confidence: 'unavailable' | 'low' | 'medium' | 'high'
   confidenceScore: number
   confidenceReasons: string[]
@@ -140,10 +143,13 @@ export type MarketScanRequest = {
   b2bModel?: B2BModel
   marketArea?: string
   currency: Currency
+  locale?: Locale
+  example?: boolean
   manualEvidence?: string
 }
 
 export type MarketScanResult = {
+  currency: Currency
   evidence: MarketEvidence[]
   currentProduct?: MarketEvidence
   summary: MarketSummary
