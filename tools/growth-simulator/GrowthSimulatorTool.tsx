@@ -2,8 +2,9 @@
 
 import {useEffect, useMemo, useRef, useState} from 'react'
 import {Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts'
-import {calculateTimeline, compareScenarios, type NumericInputs, type SectorId} from './engine'
+import {calculateTimeline, compareScenarios, type SimulationResult, type NumericInputs, type SectorId} from './engine'
 import {getSector, sectors, type FieldConfig} from './config'
+import {atCpcFloor, healthTone, metricChange, sliderStep, validInput, wholeUnits} from './presentation'
 import styles from './growth-simulator.module.css'
 import {recordToolRun} from '../analytics'
 import ToolReportDownload from '../ToolReportDownload'
@@ -24,16 +25,18 @@ const copy = {
     disclaimer: 'Bu çıktı finansal planlama simülasyonudur; muhasebe, vergi veya yatırım tavsiyesi değildir. EBITDA net kâr değildir. Vergi, amortisman ve finansman etkileri yalnızca ilgili modelde ayrıca gösterilir.',
     baselineLabel: 'Mevcut', scenarioLabel: 'Senaryo', currency: 'Para birimi', currencyNote: 'Para birimi seçimi değerleri dönüştürmez; girilen tutarların birimini belirler.',
     positive: 'Senaryo, mevcut duruma göre daha yüksek EBITDA üretiyor.', negative: 'Senaryo mevcut duruma göre EBITDA kaybı yaratıyor.',
-    breakEvenGood: 'Senaryo cirosu operasyonel başabaş seviyesinin üzerinde.', breakEvenBad: 'Senaryo cirosu operasyonel başabaş seviyesinin altında.',
-    breakEvenUnavailable: 'Pozitif birim katkısı olmadığı için başabaş noktası oluşmuyor.', points: 'puan',
-    noWarning: 'Modelde belirgin bir kapasite veya başabaş uyarısı oluşmadı.',
+    unchanged: 'EBITDA mevcut durumla aynı.', points: 'puan',
+    breakEvenGood: 'Senaryo cirosu başabaş seviyesinin üzerinde.', breakEvenEqual: 'Senaryo cirosu başabaş seviyesinde.',
+    lowCpc: 'CPC alt sınırda. Tahmini trafik ve ROAS olağan dışı yüksek çıkabilir. Tıklama maliyetini ve para birimini kontrol edin.',
+    invalid: 'Sonuçları görmek ve raporu indirmek için işaretli alanları düzeltin.',
+    range: 'Geçerli aralık', integer: 'Tam sayı girin.',
     timeView: 'Zaman görünümü', timeIntro: 'Steady-state sonucunun aylara nasıl yayıldığını ve nakit etkisinin ne zaman oluştuğunu görün.',
     month: 'Ay', timelineRevenue: 'Gelir / tahsilat', timelineEbitda: 'EBITDA / net nakit', timelineExpenses: 'Gider / proje harcaması', backlog: 'Backlog', cumulativeCash: 'Kümülatif nakit',
     firstRevenue: 'Yeni gelirin başladığı ay', endingBacklog: '12. ay backlog', fullRamp: 'Tam kapasite ayı', payback: 'Geri ödeme ayı', maxFunding: 'Maksimum finansman ihtiyacı',
-    cashBreakEven: 'Nakit başabaş ayı', endingInventory: 'Dönem sonu stok', derivedFinance: 'Hesaplanan finansman maliyeti', notReached: 'Dönem içinde oluşmadı',
+    cashBreakEven: 'Nakit başabaş ayı', endingInventory: 'Dönem sonu stok', derivedFinance: 'Nakit akışı için tahmini finansman maliyeti', notReached: 'Dönem içinde oluşmadı',
     b2bTimeNote: 'Yeni lead kohortları satış döngüsü tamamlandıktan sonra kapanır; sözleşme geliri proje süresine eşit dağıtılır.',
     retailTimeNote: 'Yeni mağazalar açılış ayından itibaren doğrusal ramp-up ile olgunlaşır; CAPEX ve ilk stok geri ödeme hesabına dahil edilir.',
-    realEstateTimeNote: 'İnşaat harcamaları S-eğrisiyle, tahsilatlar peşinat ve taksit planıyla dağıtılır; finansman maliyeti aylık nakit açığından türetilir.',
+    realEstateTimeNote: (entered: string, derived: string) => `Vergi öncesi kâr ve proje başabaş hesabında girdiğiniz ${entered} kullanılır. Zaman görünümünde aylık nakit açıkları ve yıllık finansman oranından hesaplanan ${derived} kullanılır. İki tutar toplanmaz. İnşaat harcamaları S-eğrisine, tahsilatlar peşinat ve taksit planına göre dağıtılır.`,
   },
   en: {
     eyebrow: 'SELLF ENGAGE / GROWTH SIMULATOR', title: 'See the financial result before making the growth decision.',
@@ -47,16 +50,18 @@ const copy = {
     disclaimer: 'This is a financial planning simulation, not accounting, tax or investment advice. EBITDA is not net profit. Tax, depreciation and financing effects are shown separately only where the model supports them.',
     baselineLabel: 'Current', scenarioLabel: 'Scenario', currency: 'Currency', currencyNote: 'Changing currency does not convert values; it defines the unit of the amounts entered.',
     positive: 'The scenario produces higher EBITDA than the current state.', negative: 'The scenario produces an EBITDA loss versus the current state.',
-    breakEvenGood: 'Scenario revenue is above operational break-even.', breakEvenBad: 'Scenario revenue is below operational break-even.',
-    breakEvenUnavailable: 'There is no break-even point because unit contribution is not positive.', points: 'pts',
-    noWarning: 'No material capacity or break-even warning was triggered.',
+    unchanged: 'EBITDA is unchanged from the current state.', points: 'pts',
+    breakEvenGood: 'Scenario revenue is above break-even.', breakEvenEqual: 'Scenario revenue is at break-even.',
+    lowCpc: 'CPC is at the minimum. Projected traffic and ROAS may be unusually high. Check the cost per click and currency.',
+    invalid: 'Correct the highlighted fields to see results and download the report.',
+    range: 'Valid range', integer: 'Enter a whole number.',
     timeView: 'Time view', timeIntro: 'See how the steady-state result unfolds by month and when its cash impact occurs.',
     month: 'Month', timelineRevenue: 'Revenue / collections', timelineEbitda: 'EBITDA / net cash', timelineExpenses: 'Costs / project spend', backlog: 'Backlog', cumulativeCash: 'Cumulative cash',
     firstRevenue: 'First month of new revenue', endingBacklog: 'Month-12 backlog', fullRamp: 'Full-ramp month', payback: 'Payback month', maxFunding: 'Maximum funding need',
-    cashBreakEven: 'Cash break-even month', endingInventory: 'Ending inventory', derivedFinance: 'Derived finance cost', notReached: 'Not reached in period',
+    cashBreakEven: 'Cash break-even month', endingInventory: 'Ending inventory', derivedFinance: 'Estimated financing cost for cash flow', notReached: 'Not reached in period',
     b2bTimeNote: 'New lead cohorts close after the sales cycle; contract revenue is spread evenly across the project duration.',
     retailTimeNote: 'New stores ramp linearly from their opening month; CAPEX and initial inventory are included in payback.',
-    realEstateTimeNote: 'Construction spend follows an S-curve, collections follow down-payment and installment terms, and financing cost is derived from monthly cash deficits.',
+    realEstateTimeNote: (entered: string, derived: string) => `Pre-tax profit and project break-even use your financing input of ${entered}. The cash flow chart uses ${derived}, estimated from monthly cash deficits and the annual financing rate. The two costs are never added together. Spending follows an S-curve, and collections follow the down payment and installment schedule.`,
   },
 } as const
 
@@ -75,7 +80,6 @@ const modelTranslations: Record<string, string> = {
   'Başabaş satış fiyatı / m²': 'Break-even price / sqm', 'Başabaş stok satış oranı': 'Break-even inventory sell-through',
   'Arsa maliyeti': 'Land cost', 'İnşaat maliyeti': 'Construction cost', 'Beklenmeyen gider payı': 'Contingency',
   'Proje ve ruhsat giderleri': 'Project and permit costs', 'Pazarlama ve satış': 'Marketing and sales', 'Genel yönetim': 'Overhead',
-  'Finansman maliyeti (EBITDA dışı)': 'Finance cost (outside EBITDA)',
   'İade oranı kârlılığı belirgin biçimde baskılıyor.': 'The return rate is materially suppressing profitability.',
   'Ciro, operasyonel başabaş seviyesinin altında.': 'Revenue is below operational break-even.',
   'Tanınan gelir operasyonel başabaş seviyesinin altında.': 'Recognized revenue is below operational break-even.',
@@ -87,8 +91,9 @@ const modelTranslations: Record<string, string> = {
 }
 
 function localizeModelText(text: string, lang: Locale) {
+  if (text === 'Finansman maliyeti (EBITDA dışı)') return lang === 'tr' ? 'Girilen finansman maliyeti (EBITDA dışı)' : 'Entered financing cost (outside EBITDA)'
   if (lang === 'tr') return text
-  if (text.startsWith('Talep kapasiteyi ')) return text.replace('Talep kapasiteyi ', 'Demand exceeds capacity by ').replace(' iş aşıyor; gelir aynı dönemde gerçekleşemiyor.', ' deals; the revenue cannot be recognized in the same period.')
+  if (text.startsWith('Talep kapasiteyi ')) return text.replace(',', '.').replace('Talep kapasiteyi ', 'Demand exceeds capacity by ').replace(' iş aşıyor; gelir aynı dönemde gerçekleşemiyor.', ' deals; the revenue cannot be recognized in the same period.')
   return modelTranslations[text] ?? text
 }
 
@@ -103,20 +108,25 @@ export default function GrowthSimulatorTool({lang}: {lang: Locale}) {
 
   const baseline = baselineBySector[sectorId]
   const scenario = scenarioBySector[sectorId]
-  const result = useMemo(() => compareScenarios(sectorId, baseline, scenario), [sectorId, baseline, scenario])
-  const timeline = useMemo(() => calculateTimeline(sectorId, baseline, scenario), [sectorId, baseline, scenario])
+  const invalidFields = sector.fields.filter((field) => !validInput(field, baseline[field.key]) || !validInput(field, scenario[field.key]))
+  const valid = invalidFields.length === 0
+  const result = useMemo(() => valid ? compareScenarios(sectorId, baseline, scenario) : null, [valid, sectorId, baseline, scenario])
+  const timeline = useMemo(() => valid ? calculateTimeline(sectorId, baseline, scenario) : null, [valid, sectorId, baseline, scenario])
 
   const money = (value: number) => new Intl.NumberFormat(lang === 'tr' ? 'tr-TR' : 'en-US', {style: 'currency', currency, maximumFractionDigits: 0}).format(value)
   const number = (value: number) => new Intl.NumberFormat(lang === 'tr' ? 'tr-TR' : 'en-US', {maximumFractionDigits: 1}).format(value)
-  const formatField = (value: number, field: FieldConfig) => field.unit === 'currency' ? money(value) : field.unit === 'percent' ? `%${number(value)}` : field.unit === 'months' ? `${number(value)} ${lang === 'tr' ? 'ay' : 'mo'}` : number(value)
-  const visibleFields = sector.fields.filter((field) => advanced || !field.advanced)
+  const percent = (value: number) => new Intl.NumberFormat(lang === 'tr' ? 'tr-TR' : 'en-US', {style: 'percent', maximumFractionDigits: 1}).format(value / 100)
+  const formatField = (value: number, field: FieldConfig) => {
+    const locale = lang === 'tr' ? 'tr-TR' : 'en-US'
+    if (field.unit === 'currency') return new Intl.NumberFormat(locale, {style: 'currency', currency, minimumFractionDigits: 0, maximumFractionDigits: 6}).format(value)
+    if (field.unit === 'percent') return new Intl.NumberFormat(locale, {style: 'percent', maximumFractionDigits: 6}).format(value / 100)
+    return field.unit === 'months' ? `${number(value)} ${lang === 'tr' ? 'ay' : 'mo'}` : number(value)
+  }
+  const visibleFields = sector.fields.filter((field) => advanced || !field.advanced || invalidFields.includes(field))
 
   const update = (mode: 'baseline' | 'scenario', key: string, value: number) => {
     const setter = mode === 'baseline' ? setBaselineBySector : setScenarioBySector
-    const field = sector.fields.find((item) => item.key === key)
-    const safeValue = Number.isFinite(value) ? value : field?.min ?? 0
-    const clampedValue = field ? Math.min(field.max, Math.max(field.min, safeValue)) : Math.max(0, safeValue)
-    setter((all) => ({...all, [sectorId]: {...all[sectorId], [key]: clampedValue}}))
+    setter((all) => ({...all, [sectorId]: {...all[sectorId], [key]: value}}))
   }
 
   const reset = () => {
@@ -124,13 +134,16 @@ export default function GrowthSimulatorTool({lang}: {lang: Locale}) {
     setScenarioBySector((all) => ({...all, [sectorId]: {...sector.scenario}}))
   }
 
-  const healthTone = result.scenario.ebitda < 0 ? 'critical' : result.scenario.ebitdaMargin < 10 || result.scenario.breakEvenRevenue === null || result.scenario.revenue < result.scenario.breakEvenRevenue ? 'watch' : 'strong'
-  const healthLabel = healthTone === 'critical' ? t.critical : healthTone === 'watch' ? t.watch : t.strong
-  const chartData = [
+  const lowCpc = valid && atCpcFloor(sector.fields, baseline, scenario)
+  const tone = result ? healthTone(result.scenario, lowCpc) : 'watch'
+  const healthLabel = t[tone]
+  const chartData = result ? [
     {name: t.baselineLabel, revenue: result.baseline.revenue, expenses: result.baseline.expenses, ebitda: result.baseline.ebitda},
     {name: t.scenarioLabel, revenue: result.scenario.revenue, expenses: result.scenario.expenses, ebitda: result.scenario.ebitda},
-  ]
-  const modelWarnings = result.scenario.warnings.filter((warning) => result.scenario.breakEvenRevenue !== null || !warning.startsWith('Pozitif birim katkısı'))
+  ] : []
+  // The engine already supplies each model's below-break-even or unavailable warning.
+  const modelWarnings = result?.scenario.warnings.map((warning) => localizeModelText(warning, lang)) ?? []
+  if (lowCpc) modelWarnings.push(t.lowCpc)
   const timelineData = timeline?.points.map((point) => ({...point, label: `${t.month} ${point.month}`})) ?? []
   const monthValue = (value: number | null) => value === null ? t.notReached : `${t.month} ${number(value)}`
   const timelineSummary = timeline ? timeline.kind === 'b2b' ? [
@@ -146,10 +159,20 @@ export default function GrowthSimulatorTool({lang}: {lang: Locale}) {
     {label: t.endingInventory, value: `${number(timeline.summary.endingInventory ?? 0)} m²`},
     {label: t.derivedFinance, value: money(timeline.summary.derivedFinanceCost ?? 0)},
   ] : []
-  const timelineNote = timeline?.kind === 'b2b' ? t.b2bTimeNote : timeline?.kind === 'retail' ? t.retailTimeNote : t.realEstateTimeNote
+  const timelineNote = timeline?.kind === 'realEstate'
+    ? t.realEstateTimeNote(money(scenario.financeCost), money(timeline.summary.derivedFinanceCost ?? 0))
+    : timeline?.kind === 'b2b' ? t.b2bTimeNote : t.retailTimeNote
+  const reportResult = (data: SimulationResult, warnings = data.warnings.map((warning) => localizeModelText(warning, lang))) => ({
+    ...data,
+    volumeLabel: localizeModelText(data.volumeLabel, lang),
+    secondary: data.secondary.map((item) => ({...item, label: localizeModelText(item.label, lang)})),
+    breakdown: data.breakdown.map((item) => ({...item, label: localizeModelText(item.label, lang)})),
+    warnings,
+  })
   const runSignatureRef = useRef('')
 
   useEffect(() => {
+    if (!result) return
     const input = {sectorId, currency, baseline, scenario}
     const signature = JSON.stringify(input)
     if (!runSignatureRef.current) {
@@ -179,7 +202,7 @@ export default function GrowthSimulatorTool({lang}: {lang: Locale}) {
             ebitdaMargin: result.scenario.ebitdaMargin,
             roas: result.scenario.roas,
             breakEvenRevenue: result.scenario.breakEvenRevenue,
-            warnings: result.scenario.warnings,
+            warnings: lowCpc ? [...result.scenario.warnings, t.lowCpc] : result.scenario.warnings,
           },
           ebitdaDelta: result.ebitdaDelta,
           growthInvestment: result.growthInvestment,
@@ -189,7 +212,7 @@ export default function GrowthSimulatorTool({lang}: {lang: Locale}) {
       })
     }, 1800)
     return () => window.clearTimeout(timer)
-  }, [sectorId, currency, baseline, scenario, result, timeline, lang])
+  }, [sectorId, currency, baseline, scenario, result, timeline, lang, lowCpc, t.lowCpc])
 
   return <div className={styles.shell}>
     <section className={styles.hero}>
@@ -220,28 +243,44 @@ export default function GrowthSimulatorTool({lang}: {lang: Locale}) {
       <div className={styles.simulatorGrid}>
         <div className={styles.controls}>
           <div className={styles.panelHeading}><div><span className={styles.step}>02</span><h2>{t.inputs}</h2></div><button type="button" onClick={reset}>{t.reset}</button></div>
-          <div className={styles.columnLabels}><span /> <b>{t.current}</b><b>{t.scenario}</b></div>
+          <div className={styles.columnLabels}><b>{t.current}</b><b>{t.scenario}</b></div>
           <div className={styles.fields}>
-            {visibleFields.map((field) => <div className={styles.field} key={field.key}>
-              <div className={styles.fieldTop}><label htmlFor={`${field.key}-scenario`}>{field.label[lang]}</label><strong>{formatField(scenario[field.key], field)}</strong></div>
-              <div className={styles.fieldCompare}>
-                <input aria-label={`${field.label[lang]} - ${t.current}`} type="number" min={field.min} max={field.max} step={field.step} value={baseline[field.key]} onChange={(event) => update('baseline', field.key, Number(event.target.value))} />
-                <input aria-label={`${field.label[lang]} - ${t.scenario}`} type="number" min={field.min} max={field.max} step={field.step} value={scenario[field.key]} onChange={(event) => update('scenario', field.key, Number(event.target.value))} />
+            {visibleFields.map((field) => {
+              const value = scenario[field.key]
+              const errorId = `${field.key}-error`
+              const invalid = invalidFields.includes(field)
+              return <div className={styles.field} key={field.key}>
+                <div className={styles.fieldTop}><label htmlFor={`${field.key}-scenario`}>{field.label[lang]}</label><strong>{validInput(field, value) ? formatField(value, field) : '—'}</strong></div>
+                <div className={styles.fieldCompare}>
+                  {(['baseline', 'scenario'] as const).map((mode) => {
+                    const current = mode === 'baseline' ? baseline[field.key] : value
+                    const error = !validInput(field, current)
+                    return <input key={mode} aria-label={`${field.label[lang]} - ${mode === 'baseline' ? t.current : t.scenario}`}
+                      type="number" required min={field.min} max={field.max} step={wholeUnits(field) ? 1 : 'any'}
+                      aria-invalid={error} aria-describedby={error ? errorId : undefined}
+                      value={Number.isFinite(current) ? current : ''}
+                      onChange={(event) => update(mode, field.key, event.currentTarget.valueAsNumber)} />
+                  })}
+                </div>
+                {invalid && <p id={errorId} className={styles.fieldError}>{t.range} {formatField(field.min, field)} – {formatField(field.max, field)}. {wholeUnits(field) && t.integer}</p>}
+                <input id={`${field.key}-scenario`} className={styles.range} type="range" min={field.min} max={field.max}
+                  disabled={!validInput(field, value)} step={sliderStep(field, value)} value={validInput(field, value) ? value : field.min}
+                  onChange={(event) => update('scenario', field.key, event.currentTarget.valueAsNumber)} />
               </div>
-              <input id={`${field.key}-scenario`} className={styles.range} type="range" min={field.min} max={field.max} step={field.step} value={scenario[field.key]} onChange={(event) => update('scenario', field.key, Number(event.target.value))} />
-            </div>)}
+            })}
           </div>
           <button className={styles.advancedButton} type="button" onClick={() => setAdvanced((value) => !value)}>{advanced ? t.hideAdvanced : t.advanced}<span>{advanced ? '−' : '+'}</span></button>
         </div>
 
+        {!result ? <div className={styles.results} role="alert"><p className={styles.fieldError}>{t.invalid}</p></div> :
         <div className={styles.results}>
-          <div className={styles.panelHeading}><div><span className={styles.step}>03</span><h2>{t.outputs}</h2></div><span className={`${styles.healthPill} ${styles[healthTone]}`}>{healthLabel}</span></div>
+          <div className={styles.panelHeading}><div><span className={styles.step}>03</span><h2>{t.outputs}</h2></div><span className={`${styles.healthPill} ${styles[tone]}`}>{healthLabel}</span></div>
           <div className={styles.metricGrid}>
             <Metric label={t.revenue} value={money(result.scenario.revenue)} delta={result.scenario.revenue - result.baseline.revenue} formatter={money} />
             <Metric label={t.ebitda} value={money(result.scenario.ebitda)} delta={result.ebitdaDelta} formatter={money} emphasized />
-            <Metric label={t.margin} value={`%${number(result.scenario.ebitdaMargin)}`} delta={result.scenario.ebitdaMargin - result.baseline.ebitdaMargin} formatter={(value) => `${value >= 0 ? '+' : ''}${number(value)} ${t.points}`} />
-            <Metric label={t.roas} value={result.scenario.roas === null ? '—' : `${number(result.scenario.roas)}x`} delta={result.scenario.roas === null || result.baseline.roas === null ? undefined : result.scenario.roas - result.baseline.roas} formatter={(value) => `${value >= 0 ? '+' : ''}${number(value)}x`} />
-            <Metric label={t.roi} value={result.growthRoi === null ? t.noRoi : `%${number(result.growthRoi)}`} />
+            <Metric label={t.margin} value={percent(result.scenario.ebitdaMargin)} digits={1} delta={result.scenario.ebitdaMargin - result.baseline.ebitdaMargin} formatter={(value) => `${number(value)} ${t.points}`} />
+            <Metric label={t.roas} digits={1} value={result.scenario.roas === null ? '—' : `${number(result.scenario.roas)}x`} delta={result.scenario.roas === null || result.baseline.roas === null ? undefined : result.scenario.roas - result.baseline.roas} formatter={(value) => `${number(value)}x`} />
+            <Metric label={t.roi} value={result.growthRoi === null ? t.noRoi : percent(result.growthRoi)} />
             <Metric label={t.expenses} value={money(result.scenario.expenses)} delta={result.scenario.expenses - result.baseline.expenses} formatter={money} />
           </div>
 
@@ -265,7 +304,7 @@ export default function GrowthSimulatorTool({lang}: {lang: Locale}) {
               </BarChart></ResponsiveContainer>
             </div>
           </div>
-        </div>
+        </div>}
       </div>
 
       {timeline && <section className={styles.timelinePanel}>
@@ -291,33 +330,44 @@ export default function GrowthSimulatorTool({lang}: {lang: Locale}) {
         <p className={styles.timelineNote}>{timelineNote}</p>
       </section>}
 
-      <div className={styles.lowerGrid}>
-        <section className={styles.detailPanel}><span className={styles.step}>{timeline ? '05' : '04'}</span><h2>{t.details}</h2>
-          <div className={styles.detailRows}>{result.scenario.breakdown.map((item) => <div key={item.label}><span>{localizeModelText(item.label, lang)}</span><strong>{money(item.value)}</strong></div>)}</div>
-          <div className={styles.secondaryGrid}>
-            {result.scenario.secondary.map((item) => <div key={item.label}><span>{localizeModelText(item.label, lang)}</span><strong>{item.value === null ? '—' : item.format === 'currency' ? money(item.value) : item.format === 'percent' ? `%${number(item.value)}` : item.format === 'months' ? `${number(item.value)} ${lang === 'tr' ? 'ay' : 'mo'}` : number(item.value)}</strong></div>)}
-          </div>
-        </section>
-        <section className={styles.healthPanel}><span className={styles.step}>{timeline ? '06' : '05'}</span><h2>{t.health}</h2>
-          <ul>
-            <li>{result.ebitdaDelta >= 0 ? t.positive : t.negative}</li>
-            <li>{result.scenario.breakEvenRevenue === null ? t.breakEvenUnavailable : result.scenario.revenue >= result.scenario.breakEvenRevenue ? t.breakEvenGood : t.breakEvenBad}</li>
-            {(modelWarnings.length ? modelWarnings : result.scenario.breakEvenRevenue === null ? [] : [t.noWarning]).map((warning) => <li key={warning}>{localizeModelText(warning, lang)}</li>)}
-          </ul>
-          <div className={styles.disclaimer}><strong>{t.assumptions}</strong><p>{t.disclaimer}</p></div>
-        </section>
-      </div>
-      <ToolReportDownload
-        tool="growth-simulator"
-        language={lang}
-        title={lang === 'tr' ? 'Growth Simulator raporu' : 'Growth Simulator report'}
-        input={{sector: sector.name[lang], currency, baseline, scenario}}
-        result={{health: healthLabel, baseline: result.baseline, scenario: result.scenario, ebitdaDelta: result.ebitdaDelta, growthInvestment: result.growthInvestment, growthRoi: result.growthRoi, timeline: timeline ? {kind: timeline.kind, summary: timeline.summary} : null}}
-      />
+      {result && <>
+        <div className={styles.lowerGrid}>
+          <section className={styles.detailPanel}><span className={styles.step}>{timeline ? '05' : '04'}</span><h2>{t.details}</h2>
+            <div className={styles.detailRows}>{result.scenario.breakdown.map((item) => <div key={item.label}><span>{localizeModelText(item.label, lang)}</span><strong>{money(item.value)}</strong></div>)}</div>
+            <div className={styles.secondaryGrid}>
+              {result.scenario.secondary.map((item) => <div key={item.label}><span>{localizeModelText(item.label, lang)}</span><strong>{item.value === null ? '—' : item.format === 'currency' ? money(item.value) : item.format === 'percent' ? percent(item.value) : item.format === 'months' ? `${number(item.value)} ${lang === 'tr' ? 'ay' : 'mo'}` : number(item.value)}</strong></div>)}
+            </div>
+          </section>
+          <section className={styles.healthPanel}><span className={styles.step}>{timeline ? '06' : '05'}</span><h2>{t.health}</h2>
+            <ul>
+              <li data-tone={result.ebitdaDelta > 0 ? 'good' : result.ebitdaDelta < 0 ? 'bad' : 'neutral'}>
+                {result.ebitdaDelta > 0 ? t.positive : result.ebitdaDelta < 0 ? t.negative : t.unchanged}
+              </li>
+              {result.scenario.breakEvenRevenue !== null && result.scenario.revenue >= result.scenario.breakEvenRevenue &&
+                <li data-tone={result.scenario.revenue > result.scenario.breakEvenRevenue ? 'good' : 'neutral'}>
+                  {result.scenario.revenue > result.scenario.breakEvenRevenue ? t.breakEvenGood : t.breakEvenEqual}
+                </li>}
+              {modelWarnings.map((warning) => <li key={warning} data-tone="warning">{warning}</li>)}
+            </ul>
+            <div className={styles.disclaimer}><strong>{t.assumptions}</strong><p>{t.disclaimer}</p></div>
+          </section>
+        </div>
+        <ToolReportDownload
+          tool="growth-simulator"
+          language={lang}
+          title={lang === 'tr' ? 'Growth Simulator raporu' : 'Growth Simulator report'}
+          input={{sector: sector.name[lang], currency, baseline, scenario}}
+          result={{health: healthLabel, baseline: reportResult(result.baseline), scenario: reportResult(result.scenario, modelWarnings), ebitdaDelta: result.ebitdaDelta, growthInvestment: result.growthInvestment, growthRoi: result.growthRoi, timeline: timeline ? {kind: timeline.kind, summary: timeline.summary, note: timelineNote} : null}}
+        />
+      </>}
     </section>
   </div>
 }
 
-function Metric({label, value, delta, formatter, emphasized = false}: {label: string; value: string; delta?: number; formatter?: (value: number) => string; emphasized?: boolean}) {
-  return <div className={`${styles.metric} ${emphasized ? styles.metricEmphasized : ''}`}><span>{label}</span><strong>{value}</strong>{delta !== undefined && formatter && <small className={delta >= 0 ? styles.up : styles.down}>{delta >= 0 ? '↑' : '↓'} {formatter(Math.abs(delta))}</small>}</div>
+function Metric({label, value, delta, formatter, digits = 0, emphasized = false}: {label: string; value: string; delta?: number; formatter?: (value: number) => string; digits?: number; emphasized?: boolean}) {
+  const change = delta !== undefined && formatter ? metricChange(delta, digits, formatter) : null
+  return <div className={`${styles.metric} ${emphasized ? styles.metricEmphasized : ''}`}>
+    <span>{label}</span><strong>{value}</strong>
+    {change && <small className={styles[change.tone]}>{change.text}</small>}
+  </div>
 }

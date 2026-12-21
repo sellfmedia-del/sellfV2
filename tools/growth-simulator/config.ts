@@ -82,7 +82,7 @@ export const sectors: SectorConfig[] = [
       f('sellableArea', 'Satılabilir alan', 'Sellable area', 100, 100000, 100, 'number'), f('pricePerSqm', 'Satış fiyatı / m²', 'Sales price / sqm', 1000, 500000, 1000, 'currency'),
       f('discountRate', 'Ortalama iskonto', 'Average discount', 0, 40, .5, 'percent'), f('constructionCostPerSqm', 'İnşaat maliyeti / m²', 'Construction cost / sqm', 500, 300000, 500, 'currency'),
       f('contingencyRate', 'Beklenmeyen gider payı', 'Contingency rate', 0, 40, .5, 'percent'), f('marketingSpend', 'Pazarlama bütçesi', 'Marketing spend', 0, 50000000, 100000, 'currency'),
-      f('financeCost', 'Finansman maliyeti', 'Finance cost', 0, 500000000, 1000000, 'currency'), f('landCost', 'Arsa maliyeti', 'Land cost', 0, 1000000000, 1000000, 'currency', true),
+      f('financeCost', 'Finansman maliyeti (vergi öncesi kâr ve başabaş)', 'Financing cost (pre-tax profit and break-even)', 0, 500000000, 1000000, 'currency'), f('landCost', 'Arsa maliyeti', 'Land cost', 0, 1000000000, 1000000, 'currency', true),
       f('softCosts', 'Proje, ruhsat ve danışmanlık', 'Soft costs', 0, 200000000, 500000, 'currency', true), f('salesCommissionRate', 'Satış komisyonu', 'Sales commission', 0, 15, .25, 'percent', true),
       f('overhead', 'Genel yönetim', 'Overhead', 0, 200000000, 500000, 'currency', true), f('growthInitiative', 'Ek büyüme yatırımı', 'Additional growth investment', 0, 100000000, 500000, 'currency', true),
       f('marketingAttributedRevenue', 'Pazarlamaya atfedilen satış', 'Marketing-attributed sales', 0, 1000000000, 1000000, 'currency', true),

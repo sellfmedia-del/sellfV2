@@ -157,7 +157,7 @@ function b2b(x: NumericInputs): SimulationResult {
       {label: 'Diğer sabit giderler', value: nonNegative(x.marketingOps) + nonNegative(x.tech) + nonNegative(x.otherFixed)},
     ],
     warnings: [
-      ...(backlog > 0 ? [`Talep kapasiteyi ${backlog.toFixed(1)} iş aşıyor; gelir aynı dönemde gerçekleşemiyor.`] : []),
+      ...(backlog > 0 ? [`Talep kapasiteyi ${backlog.toFixed(1).replace('.', ',')} iş aşıyor; gelir aynı dönemde gerçekleşemiyor.`] : []),
       ...(breakEvenRevenue === null ? ['Pozitif birim katkısı oluşmadığı için operasyonel başabaş mümkün değil.'] : []),
       ...(breakEvenRevenue !== null && revenue < breakEvenRevenue ? ['Tanınan gelir operasyonel başabaş seviyesinin altında.'] : []),
     ],
