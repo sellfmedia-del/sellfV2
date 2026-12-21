@@ -1,5 +1,6 @@
 import type {Metadata} from 'next'
 import Link from 'next/link'
+import PremortemCard from '../PremortemCard'
 import styles from './tools.module.css'
 
 type ToolsPageProps = {params: Promise<{lang: string}>}
@@ -8,20 +9,18 @@ const copy = {
   tr: {
     eyebrow: 'SELLF ENGAGE / TOOL’LAR',
     title: 'Framework’leri yalnızca okumayın, işinizde kullanın.',
-    description: 'İşinizi değerlendirmek, fırsatları görmek ve daha doğru kararlar almak için geliştirdiğimiz native araçlar.',
+    description: 'Büyüme kararlarınız için interaktif araçlar ve ekibinizle doldurabileceğiniz çalışma kartları.',
     back: 'Engage’e dön',
     soon: 'Geliştiriliyor',
     ready: 'Kullanıma hazır',
-    note: 'Her araç Sellf tarafından native component olarak geliştirilecek ve kendi sayfasında kullanılabilecek.',
   },
   en: {
     eyebrow: 'SELLF ENGAGE / TOOLS',
     title: 'Don’t just read the framework. Use it.',
-    description: 'Native tools designed to help you diagnose your business, identify opportunities and make better decisions.',
+    description: 'Interactive tools and worksheets for making growth decisions with your team.',
     back: 'Back to Engage',
     soon: 'In development',
     ready: 'Ready to use',
-    note: 'Each tool will be built by Sellf as a native component and will be available on its own page.',
   },
 } as const
 
@@ -68,7 +67,7 @@ export default async function EngageToolsPage({params}: ToolsPageProps) {
       </div>
     </header>
     <section className={`sellf-container ${styles.content}`}>
-      <p className={styles.note}>{t.note}</p>
+      <PremortemCard lang={lang} />
       <div className={styles.grid}>
         {tools.map((tool, index) => {
           const body = <>

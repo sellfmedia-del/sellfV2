@@ -2,6 +2,7 @@ import type {Metadata} from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
 import {engageHref, getEngagePageData, type EngageCard, type EngageLocale} from '@/sanity/lib/engage'
+import PremortemCard from './PremortemCard'
 import styles from './engage.module.css'
 
 export const dynamic = 'force-dynamic'
@@ -221,7 +222,7 @@ export default async function EngagePage({params}: PageProps) {
 
     <section className={`${styles.whiteSection} ${styles.eventsSection}`} id="events"><div className="sellf-container"><div className={styles.lightHeading}><div><span>{t.eventEyebrow}</span><h2>{t.eventTitle}</h2></div><ArrowLink href={`/${lang}/engage/events`}>{t.allEvents}</ArrowLink></div><div className={styles.operatorGrid}>{eventItems.map((item, index) => <OperatorCard key={item.id} item={item} index={index} />)}</div></div></section>
 
-    <section className={`${styles.toolsSection} ${styles.curveBlue}`} id="tools"><div className="sellf-container"><div className={styles.toolsHeading}><div><span>{t.toolsEyebrow}</span><h2>{t.toolsTitle}</h2></div><p>{t.toolsNote}</p><ArrowLink href={`/${lang}/engage/tools`} light>{t.allTools}</ArrowLink></div><div className={styles.toolsGrid}>{toolItems.map((item, index) => <Link href={item.href.startsWith('/') ? item.href : `/${lang}/engage/tools`} key={item.id} className={styles.toolCard}><h3>{item.title}<span>→</span></h3><ToolVisual index={index} /><p>{item.summary}</p></Link>)}</div></div></section>
+    <section className={`${styles.toolsSection} ${styles.curveBlue}`} id="tools"><div className="sellf-container"><div className={styles.toolsHeading}><div><span>{t.toolsEyebrow}</span><h2>{t.toolsTitle}</h2></div><p>{t.toolsNote}</p><ArrowLink href={`/${lang}/engage/tools`} light>{t.allTools}</ArrowLink></div><div className={styles.toolsGrid}>{toolItems.map((item, index) => <Link href={item.href.startsWith('/') ? item.href : `/${lang}/engage/tools`} key={item.id} className={styles.toolCard}><h3>{item.title}<span>→</span></h3><ToolVisual index={index} /><p>{item.summary}</p></Link>)}</div><PremortemCard lang={lang} /></div></section>
 
     <section className={`${styles.whiteSection} ${styles.latestSection}`} id="latest"><div className="sellf-container"><div className={styles.latestHeading}><div><span>{t.latestEyebrow}</span><h2>{t.latestTitle}</h2></div><Link href={`/${lang}/engage/content`} className={styles.filterPill}>{t.allContent}<span aria-hidden="true"> →</span></Link></div><div className={styles.latestGrid}>{contentItems.map((item) => <Link href={item.href} key={item.id} className={styles.latestCard}><div className={styles.latestMedia}><CardImage src={item.image} alt={item.title} sizes="(max-width: 760px) 80vw, 17vw" /><span>{item.label}</span></div><h3>{item.title}</h3><p><span className={styles.avatarDot} />{item.author}</p></Link>)}</div></div></section>
 

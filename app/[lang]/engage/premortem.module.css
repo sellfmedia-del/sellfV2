@@ -1,0 +1,38 @@
+.sheet {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  margin-bottom: 1rem;
+  scroll-margin-top: 7rem;
+  background: linear-gradient(115deg, #171c34, #20285e);
+  border: 1px solid rgba(149, 162, 255, .45);
+  border-radius: 16px;
+  color: #fff;
+}
+.sheet:last-child { margin: 1rem 0 0; }
+.sheet small { color: #bbc1ff; font-size: 11px; font-weight: 650; letter-spacing: .06em; }
+.sheet h2 { margin: .55rem 0; font-size: clamp(1.55rem, 3vw, 2.2rem); font-weight: 600; letter-spacing: -.04em; line-height: 1.1; }
+.sheet p { max-width: 65ch; margin: 0; font-size: 14px; line-height: 1.55; color: #d5d9ee; }
+.actions { display: flex; gap: .6rem; flex-wrap: wrap; flex-shrink: 0; }
+.actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .7rem;
+  min-height: 44px;
+  padding: .7rem 1rem;
+  border-radius: 24px;
+  background: #fff;
+  color: #151b45;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.actions a:hover { background: #dadeff; }
+.actions a:focus-visible { outline: 3px solid #bbc1ff; outline-offset: 3px; }
+@media (max-width: 800px) {
+  .sheet { flex-direction: column; align-items: stretch; gap: 1rem; }
+  .actions a { flex: 1; padding-inline: .7rem; }
+}
